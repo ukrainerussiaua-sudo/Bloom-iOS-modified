@@ -1,0 +1,68 @@
+
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-26-intel
+
+    steps:
+      - name: Checkout iOS project
+        uses: actions/checkout@v4
+
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.4'
+
+      - name: Checkout BloomRoot source
+        uses: actions/checkout@v4
+        with:
+          repository: ephmrl-team/bloom-root
+          path: bloom-root
+
+      - name: Install gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
+          gomobile init
+
+      - name: Build BloomRoot framework
+        working-directory: bloom-root
+        run: |
+          gomobile bind -target=ios \
+            -o "$GITHUB_WORKSPACE/BloomRoot.xcframework" ./client
+
+      - name: Check BloomRoot
+        run: |
+          test -f BloomRoot.xcframework/Info.plist
+
+      - name: Install Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
+
+      - name: Archive IPA
+        run: |
+          xcodebuild archive \
+            -project Bloom.xcodeproj \
+            -scheme Bloom \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Bloom.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/Bloom.xcarchive/Products/Applications/Bloom.app build/Payload/
+          cd build
+          zip -qr Bloom-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bloom-unsigned-ipa
+          path: build/Bloom-unsigned.ipa
